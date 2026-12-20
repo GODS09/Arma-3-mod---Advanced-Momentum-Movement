@@ -1,0 +1,141 @@
+// Эти проверки вызывают производственные функции SQF с заданными снимками.
+["settings and client startup", {
+    [hasInterface && {isServer} && {!isDedicated}, "SP host"] call hemtt_fnc_assert;
+    [!isNil "amm_handler" && {!isNil "amm_registered"}, "CBA startup"] call hemtt_fnc_assert;
+    private _cfg = call amm_fnc_options;
+    private _defaults = [4.5,0.75,0.3,4.5,0.15,0.06,0.16,0.12,85,1.2,150/3.6];
+    {
+        [abs ((_cfg select _forEachIndex) - _x) < 0.001, str _cfg] call hemtt_fnc_assert;
+    } forEach _defaults;
+    [_cfg select [11,2], [true,false]] call hemtt_fnc_assertEq;
+    [amm_enabled && amm_showSpeed && !amm_debug && (amm_staminaMode == 0)] call hemtt_fnc_assert;
+}] call hemtt_fnc_test;
+
+["M1 impulse and cap", {
+    {
+        _x params ["_start", "_bonus", "_limit", "_expected"];
+        private _v = [[0,_start,-5],4.5,_bonus,_limit] call amm_fnc_impulse;
+        [abs ((_v select 1) - _expected) < 0.01, str _v] call hemtt_fnc_assert;
+        [_v select 2, 4.5] call hemtt_fnc_assertEq;
+    } forEach [[0,0.15,-1,0],[10,0.15,-1,11.5],[41,0.15,150/3.6,41.667],[45,0.15,150/3.6,45],[45,0.15,-1,51.75]];
+    private _v = [0,7,0];
+    for "_i" from 1 to 5 do { _v = [_v,4.5,0.15,-1] call amm_fnc_impulse };
+    [abs ((_v select 1) - 14.08) < 0.01, str _v] call hemtt_fnc_assert;
+}] call hemtt_fnc_test;
+
+["M1 M2 friction jump and air across frame rates", {
+    private _options = call amm_fnc_options;
+    {
+        private _dt = 1 / _x;
+        private _v = [0,10,-1];
+        private _state = ([[], [0,_dt,true,_v,0,true,true,false,-1], _options] call amm_fnc_step) select 0;
+        for "_i" from 1 to (_x / 2) do {
+            private _step = [_state,[_i * _dt,_dt,true,_v,0,true,false,false,-1],_options] call amm_fnc_step;
+            _state = _step select 0;
+            _v = _step select 1;
+        };
+        [abs ((_v select 1) - 8.607) < 0.01, str _v] call hemtt_fnc_assert;
+        [_v select 2, -1] call hemtt_fnc_assertEq;
+        private _jump = [_v, 4.5, 0.15] call amm_fnc_impulse;
+        [abs ((_jump select 1) - 9.898) < 0.01, str _jump] call hemtt_fnc_assert;
+        _v = [0,10,2];
+        for "_j" from 1 to _x do { _v = [_v,1,_dt,85,1.2,-1] call amm_fnc_steer };
+        [abs ((_v distance2D [0,0]) - 11.2) < 0.01, str _v] call hemtt_fnc_assert;
+        [abs ((_v select 0) - 11.2 * sin 85) < 0.01, "right turn"] call hemtt_fnc_assert;
+        [_v select 2, 2] call hemtt_fnc_assertEq;
+    } forEach [30,60,120];
+    [[[0,0,4],-1,0.1,85,1.2,-1] call amm_fnc_steer, [0,0,4]] call hemtt_fnc_assertEq;
+    [[[0,7,4],0,0.1,85,1.2,-1] call amm_fnc_steer, [0,7,4]] call hemtt_fnc_assertEq;
+    private _left = [[0,45,4],-1,0.1,85,1.2,150/3.6] call amm_fnc_steer;
+    [(_left select 0) < 0 && {abs ((_left distance2D [0,0]) - 45) < 0.01}] call hemtt_fnc_assert;
+}] call hemtt_fnc_test;
+
+["M3 contact debounce and priority", {
+    private _options = call amm_fnc_options;
+    private _state = [];
+    private _events = [];
+    private _v = [0,7,0];
+    {
+        private _t = _forEachIndex * 0.02;
+        private _press = [-1,0] select (_forEachIndex == 0);
+        private _result = [_state,[_t,0.02,_x,_v,0,true,_forEachIndex == 0,true,_press],_options] call amm_fnc_step;
+        _state = _result select 0;
+        if ((_result select 1) isNotEqualTo []) then {
+            _v = _result select 1;
+            _events pushBack (_result select 2);
+        };
+    } forEach [true,true,false,true,false,false,false,true,false,true,true,true,true];
+    [_events,["slideJump","slideJump"]] call hemtt_fnc_assertEq;
+    [abs ((_v select 1) - 7 * 1.15 ^ 2) < 0.01] call hemtt_fnc_assert;
+}] call hemtt_fnc_test;
+
+["M3 buffer auto and ledge", {
+    private _cfg = call amm_fnc_options;
+    {
+        _x params ["_own", "_queued", "_auto", "_expected"];
+        _cfg set [11,_auto];
+        private _state = ["flight",0,1,_own,-1,_queued,false,[0,7,0]];
+        private _result = [_state,[1.02,0.02,true,[0,7,0],0,false,false,true,-1],_cfg] call amm_fnc_step;
+        [_result select 2, _expected] call hemtt_fnc_assertEq;
+    } forEach [
+        [true,0.90,false,"hop"], [true,0.75,false,"land"],
+        [true,-1,false,"land"], [true,-1,true,"hop"], [false,-1,true,"jump"]
+    ];
+    private _v = [0,7,0];
+    private _pressed = [[],[1,0.01,true,_v,0,false,false,true,1],_cfg] call amm_fnc_step;
+    [_pressed select 1, []] call hemtt_fnc_assertEq;
+    private _combo = [_pressed select 0,[1.06,0.06,true,_v,0,true,true,true,-1],_cfg] call amm_fnc_step;
+    [_combo select 2, "slideJump"] call hemtt_fnc_assertEq;
+    private _plain = [_pressed select 0,[1.13,0.13,true,_v,0,false,false,false,-1],_cfg] call amm_fnc_step;
+    [_plain select 2, "jump"] call hemtt_fnc_assertEq;
+}] call hemtt_fnc_test;
+
+["M3 failed launch pause gap and collision", {
+    private _cfg = call amm_fnc_options;
+    private _v = [0,7,0];
+    private _frame = [1,0.02,true,_v,0,true,true,true,1];
+    private _state = ([[],_frame,_cfg] call amm_fnc_step) select 0;
+    _frame set [1,0];
+    [[_state,_frame,_cfg] call amm_fnc_step, [_state,[],""]] call hemtt_fnc_assertEq;
+    _frame set [1,0.21];
+    [[_state,_frame,_cfg] call amm_fnc_step, [[],[],"gap"]] call hemtt_fnc_assertEq;
+    private _failed = [_state,[1.26,0.1,true,_v,0,true,false,true,-1],_cfg] call amm_fnc_step;
+    [_failed select 2, "failed"] call hemtt_fnc_assertEq;
+    private _locked = [_failed select 0,[1.3,0.04,true,_v,0,true,false,true,-1],_cfg] call amm_fnc_step;
+    [_locked select 1, []] call hemtt_fnc_assertEq;
+    private _hit = [["flight",0,-1,true,-1,-1,false,_v],[1,0.02,false,[0,1,-1],1,false,false,false,-1],_cfg] call amm_fnc_step;
+    [_hit select 1, []] call hemtt_fnc_assertEq;
+    [_hit select 2, "impact"] call hemtt_fnc_assertEq;
+}] call hemtt_fnc_test;
+
+["M3 continuous landing and discontinuity", {
+    private _cfg = call amm_fnc_options;
+    private _air = ["flight",0,-1,true,-1,-1,false,[0,8,-4],[0,1,0.06]];
+    private _frame = [1,0.02,true,[0,7.9,-1],0,true,false,true,-1,[0,1.16,0]];
+    private _step = [_air,_frame,_cfg] call amm_fnc_step;
+    [_step select 2,"slideJump"] call hemtt_fnc_assertEq;
+    [abs (((_step select 1) select 1) - 7.9 * 1.15) < 0.001] call hemtt_fnc_assert;
+    _frame set [9,[0,0,0]];
+    private _correction = [_air,_frame,_cfg] call amm_fnc_step;
+    [_correction select 1,[]] call hemtt_fnc_assertEq;
+    [_correction select 2,"impact"] call hemtt_fnc_assertEq;
+    private _held = [_correction select 0,_frame,_cfg] call amm_fnc_step;
+    [_held select 1,[]] call hemtt_fnc_assertEq;
+    _frame set [3,[0,0,0]];
+    private _stopped = [_air,_frame,_cfg] call amm_fnc_step;
+    [_stopped select 1,[]] call hemtt_fnc_assertEq;
+}] call hemtt_fnc_test;
+
+["M3 slide release timeout and no ordinary run write", {
+    private _cfg = call amm_fnc_options;
+    private _frame = [1,0.02,true,[0,8,0],0,false,false,false,-1];
+    private _run = [[],_frame,_cfg] call amm_fnc_step;
+    [_run select 1,[]] call hemtt_fnc_assertEq;
+    private _released = [["slide",0.9],_frame,_cfg] call amm_fnc_step;
+    [_released select 2,"stop"] call hemtt_fnc_assertEq;
+    _frame set [5,true];
+    private _expired = [["slide",0],_frame,_cfg] call amm_fnc_step;
+    [_expired select 2,"stop"] call hemtt_fnc_assertEq;
+    private _again = [_expired select 0,_frame,_cfg] call amm_fnc_step;
+    [(_again select 0) select 0,"ground"] call hemtt_fnc_assertEq;
+}] call hemtt_fnc_test;

@@ -2,10 +2,12 @@
 /.hemttout/
 /build/
 /dist/
+/releases/
 /@AMM/
 *.pbo
 *.bisign
 *.biprivatekey
+.hemttprivatekey
 *.rpt
 *.log
 __pycache__/

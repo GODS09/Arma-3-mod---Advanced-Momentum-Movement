@@ -1,0 +1,4 @@
+[test]
+workshop = ["450814997"]
+file_patching = false
+parameters = ["-noSplash", "-skipIntro", "-world=empty"]
