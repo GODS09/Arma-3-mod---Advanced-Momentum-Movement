@@ -1,0 +1,14 @@
+# HEMTT and build outputs
+/.hemttout/
+/build/
+/dist/
+/@AMM/
+*.pbo
+*.bisign
+*.biprivatekey
+*.rpt
+*.log
+__pycache__/
+.venv/
+.DS_Store
+Thumbs.db
