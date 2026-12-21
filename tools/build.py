@@ -39,7 +39,7 @@ def find_hemtt():
 
 def stage(work):
     # Только перечисленные входы. Тесты, логи, ключи и файлы других модов не копируются.
-    sources = [ROOT / ".hemtt/project.toml", ROOT / "mod.cpp", ROOT / ".gitignore",
+    sources = [ROOT / ".hemtt/project.toml", ROOT / "mod.cpp", ROOT / "amm_ca.paa", ROOT / ".gitignore",
                ADDON / "config.cpp", ADDON / "$PBOPREFIX$", ADDON / "addon.toml"]
     functions = sorted((ADDON / "functions").glob("fn_*.sqf"))
     for source in sources + functions:
@@ -72,6 +72,7 @@ def verify_pbo(hemtt, work, pbo, functions):
 
 def archive(pbo):
     members = {f"@AMM/addons/{PBO}": pbo.read_bytes(), "@AMM/mod.cpp": (ROOT / "mod.cpp").read_bytes()}
+    members["@AMM/amm_ca.paa"] = (ROOT / "amm_ca.paa").read_bytes()
     buffer = io.BytesIO()
     with zipfile.ZipFile(buffer, "w") as out:
         for name, data in members.items():

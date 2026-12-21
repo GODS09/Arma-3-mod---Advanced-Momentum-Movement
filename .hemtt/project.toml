@@ -10,4 +10,4 @@ patch = 1
 git_hash = 0
 
 [files]
-include = ["mod.cpp"]
+include = ["mod.cpp", "amm_ca.paa"]
