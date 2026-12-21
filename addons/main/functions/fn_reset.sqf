@@ -1,4 +1,15 @@
 params ["_reason"];
+[objNull] call amm_fnc_damageHooks;
+amm_hitFrame = -1;
+amm_hitTime = -1;
+amm_hitInterval = -1;
+amm_hitKinds = [];
+amm_lastSource = "—";
+amm_history = [];
+amm_afterHit = 0;
+amm_afterLand = 0;
+amm_wasGround = true;
+amm_slideElapsed = 0;
 if (missionNamespace getVariable ["amm_debug", false] && {_reason != (missionNamespace getVariable ["amm_reason", ""])}) then {
     diag_log format ["[AMM] reset t=%1 reason=%2", time, _reason];
 };

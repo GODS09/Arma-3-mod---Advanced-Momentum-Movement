@@ -52,8 +52,33 @@ class Project(unittest.TestCase):
         self.assertIn("diag_frameNo", SQF["apply"])
         for state in ("amm_press", "amm_jumpHeld", "amm_slideHeld", "amm_state", "amm_trace", "amm_unit"):
             self.assertIn(state, SQF["reset"])
-        for name in ("step", "steer", "impulse"):
+        for name in ("step", "steer", "impulse", "damp", "impact", "landing"):
             self.assertNotRegex(SQF[name], r"\b(?:player|velocity|time|missionNamespace|setVelocity|diag_tickTime|inputAction)\b")
+
+    def test_damage_observers(self):
+        hooks = SQF["damageHooks"]
+        for event in ("HandleDamage", "Hit"):
+            self.assertIn(f'addEventHandler ["{event}"', hooks)
+            self.assertIn(f'removeEventHandler ["{event}"', hooks)
+        self.assertIn('getEventHandlerInfo ["HandleDamage"', hooks)
+        self.assertRegex(hooks, r'"HandleDamage",_this\] call amm_fnc_damageEvent;\s+nil\s+}')
+        self.assertIn("[objNull] call amm_fnc_damageHooks", SQF["reset"])
+        self.assertNotRegex("\n".join(SQF.values()),
+                            r"(?i)\b(?:setDamage|setHit\w*|allowDamage|removeAllEventHandlers|setUnitPos\w*)\b")
+        for name in ("damageEvent", "damageHooks", "contactLog"):
+            self.assertNotIn("amm_fnc_apply", SQF[name])
+
+    def test_settings_and_version(self):
+        settings = re.findall(r'\["(amm_\w+)","(?:CHECKBOX|LIST|SLIDER)","([^"]*)","([^"]*)",', SQF["preInit"])
+        self.assertEqual(len(settings), len(re.findall(r'"(?:CHECKBOX|LIST|SLIDER)"', SQF["preInit"])))
+        self.assertGreaterEqual(len(settings), 25)
+        self.assertEqual(len(set(k for k, _, _ in settings)), len(settings))
+        for key, label, hint in settings:
+            self.assertRegex(label, "[А-Яа-я]", key)
+            self.assertRegex(hint, "[А-Яа-я]", key)
+        config = (ROOT / ".hemtt/project.toml").read_text(encoding="utf-8")
+        self.assertEqual(".".join(re.findall(r"^(?:major|minor|patch) = (\d+)", config, re.M)), VERSION)
+        self.assertIn('inputAction "MoveBack"', SQF["sample"])
 
     def test_no_game_assets_or_keys(self):
         for path in ADDON.rglob("*"):

@@ -14,7 +14,7 @@ import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
 ADDON = ROOT / "addons/main"
-VERSION = "0.1.0"
+VERSION = "0.1.1"
 PBO = "amm_main.pbo"
 
 

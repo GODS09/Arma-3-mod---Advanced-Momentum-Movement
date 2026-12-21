@@ -19,6 +19,13 @@ class CfgFunctions {
             class input {};
             class uiBlocked {};
             class sample {};
+            class surface {};
+            class damp {};
+            class impact {};
+            class landing {};
+            class damageHooks {};
+            class damageEvent {};
+            class contactLog {};
             class options {};
             class step {};
             class steer {};
@@ -67,6 +74,16 @@ class RscTitles {
                 colorText[] = {1,1,1,1};
                 colorBackground[] = {0.02,0.04,0.06,0.65};
                 shadow = 1;
+            };
+            class details: value {
+                idc = 7102;
+                style = 528;
+                sizeEx = "0.022 * safeZoneH";
+                x = "safeZoneX + safeZoneW * 0.68";
+                y = "safeZoneY + safeZoneH * 0.26";
+                w = "safeZoneW * 0.30";
+                h = "safeZoneH * 0.45";
+                lineSpacing = 1;
             };
         };
     };

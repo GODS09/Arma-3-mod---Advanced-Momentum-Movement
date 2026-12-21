@@ -77,6 +77,7 @@
     private _origin = getPosASL _unit;
     private _speeds = [];
     private _wasGround = true;
+    private _initialDamage = damage _unit;
     // Задан только начальный разбег. Далее только реальные замеры VR и обычные функции AMM.
     waitUntil {
         private _now = time;
@@ -90,7 +91,7 @@
                 diag_log format ["[AMM] VR contact v=%1 dt=%2 dxy=%3", _v, _dt, _origin distance2D _unit];
             };
             _wasGround = _ground;
-            private _frame = [_now,_dt,_ground,_v,0,true,_first,true,[-1,_now] select _first,getPosASL _unit];
+            private _frame = [_now,_dt,_ground,_v,0,count _speeds < 5,_first,count _speeds < 5,[-1,_now] select _first,getPosASL _unit,0,(getPosATL _unit) select 2,[0,0,1],false];
             private _result = [_state,_frame,_cfg] call amm_fnc_step;
             _result params ["_next","_request","_event"];
             _state = _next;
@@ -103,9 +104,10 @@
             };
             _last = _now;
         };
-        count _speeds >= 5 || {_now - _start > 6}
+        (count _speeds >= 5 && {isTouchingGround _unit} && {_state select 0 != "launch"}) || {_now - _start > 6}
     };
-    sleep 1.2;
+    sleep 0.3;
+    [damage _unit,_initialDamage,"series landing damage"] call hemtt_fnc_assertEq;
     diag_log format ["[AMM] VR series requests=%1 dxy=%2", _speeds, _origin distance2D _unit];
     [count _speeds,5] call hemtt_fnc_assertEq;
     [(_speeds select 4) > (_speeds select 0), str _speeds] call hemtt_fnc_assert;
@@ -139,9 +141,8 @@
         private _entry = [_category,_name] call CBA_fnc_getKeybind;
         [_entry select 5,[_dik,_mods],_name] call hemtt_fnc_assertEq;
     } forEach [
-        ["amm_slide",29,[false,true,false]],["amm_sprintSlide",29,[true,true,false]],
-        ["amm_jump",57,[false,false,false]],["amm_sprintJump",57,[true,false,false]],
-        ["amm_combo",57,[false,true,false]],["amm_sprintCombo",57,[true,true,false]]
+        ["amm_slideC",46,[false,false,false]],["amm_slideShiftC",46,[true,false,false]],
+        ["amm_jump",57,[false,false,false]],["amm_sprintJump",57,[true,false,false]]
     ];
     private _display = uiNamespace getVariable ["amm_display", displayNull];
     [!isNull _display, "HUD missing"] call hemtt_fnc_assert;
@@ -216,8 +217,8 @@
     [!(call amm_fnc_uiBlocked), "VR window does not have focus"] call hemtt_fnc_assert;
     private _unit = player;
     private _category = "Advanced Momentum Movement";
-    private _slide = [_category,"amm_sprintSlide"] call CBA_fnc_getKeybind;
-    private _jump = [_category,"amm_sprintCombo"] call CBA_fnc_getKeybind;
+    private _slide = [_category,"amm_slideShiftC"] call CBA_fnc_getKeybind;
+    private _jump = [_category,"amm_sprintJump"] call CBA_fnc_getKeybind;
     private _start = time;
     private _origin = getPosASL _unit;
     amm_debug = true;

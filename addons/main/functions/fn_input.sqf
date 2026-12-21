@@ -1,7 +1,10 @@
 params ["_key", "_down"];
 // Событие отпускания обрабатывается даже при открытом интерфейсе.
+if (missionNamespace getVariable ["amm_debug",false]) then {
+    diag_log format ["[AMM] input t=%1 key=%2 down=%3 ui=%4 reason=%5 heldBefore=%6 edgeBefore=%7",time,_key,_down,call amm_fnc_uiBlocked,amm_reason,amm_slideHeld,amm_slideEdge];
+};
 if (!_down) exitWith {
-    if (_key == "slide") then { amm_slideHeld = false };
+    if (_key == "slide") then { amm_slideHeld = false; amm_slideEdge = false };
     if (_key == "jump") then { amm_jumpHeld = false };
     false
 };
@@ -17,7 +20,7 @@ if (_key == "slide") exitWith {
         amm_slideHeld = true;
         amm_slideEdge = true;
     };
-    false
+    amm_slideHeld
 };
 if (!amm_jumpHeld) then {
     amm_jumpHeld = true;

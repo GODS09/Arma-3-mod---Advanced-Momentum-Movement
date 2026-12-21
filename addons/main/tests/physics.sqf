@@ -3,7 +3,7 @@
     [hasInterface && {isServer} && {!isDedicated}, "SP host"] call hemtt_fnc_assert;
     [!isNil "amm_handler" && {!isNil "amm_registered"}, "CBA startup"] call hemtt_fnc_assert;
     private _cfg = call amm_fnc_options;
-    private _defaults = [4.5,0.75,0.3,4.5,0.15,0.06,0.16,0.12,85,1.2,150/3.6];
+    private _defaults = [10/3.6,1.5,0.15,4.5,0.2,0.06,0.16,0.12,85,1.2,150/3.6];
     {
         [abs ((_cfg select _forEachIndex) - _x) < 0.001, str _cfg] call hemtt_fnc_assert;
     } forEach _defaults;
@@ -28,16 +28,19 @@
     {
         private _dt = 1 / _x;
         private _v = [0,10,-1];
-        private _state = ([[], [0,_dt,true,_v,0,true,true,false,-1], _options] call amm_fnc_step) select 0;
+        private _entry = [[], [0,_dt,true,_v,0,true,true,false,-1], _options] call amm_fnc_step;
+        private _state = _entry select 0;
+        _v = _entry select 1;
+        [abs ((_v select 1) - 11) < 0.001] call hemtt_fnc_assert;
         for "_i" from 1 to (_x / 2) do {
             private _step = [_state,[_i * _dt,_dt,true,_v,0,true,false,false,-1],_options] call amm_fnc_step;
             _state = _step select 0;
             _v = _step select 1;
         };
-        [abs ((_v select 1) - 8.607) < 0.01, str _v] call hemtt_fnc_assert;
+        [abs ((_v select 1) - 10.205) < 0.01, str _v] call hemtt_fnc_assert;
         [_v select 2, -1] call hemtt_fnc_assertEq;
-        private _jump = [_v, 4.5, 0.15] call amm_fnc_impulse;
-        [abs ((_jump select 1) - 9.898) < 0.01, str _jump] call hemtt_fnc_assert;
+        private _jump = [_v, 4.5, 0.20] call amm_fnc_impulse;
+        [abs ((_jump select 1) - 12.246) < 0.01, str _jump] call hemtt_fnc_assert;
         _v = [0,10,2];
         for "_j" from 1 to _x do { _v = [_v,1,_dt,85,1.2,-1] call amm_fnc_steer };
         [abs ((_v distance2D [0,0]) - 11.2) < 0.01, str _v] call hemtt_fnc_assert;
@@ -66,7 +69,7 @@
         };
     } forEach [true,true,false,true,false,false,false,true,false,true,true,true,true];
     [_events,["slideJump","slideJump"]] call hemtt_fnc_assertEq;
-    [abs ((_v select 1) - 7 * 1.15 ^ 2) < 0.01] call hemtt_fnc_assert;
+    [abs ((_v select 1) - 7 * 1.2 ^ 2) < 0.01] call hemtt_fnc_assert;
 }] call hemtt_fnc_test;
 
 ["M3 buffer auto and ledge", {
@@ -114,7 +117,7 @@
     private _frame = [1,0.02,true,[0,7.9,-1],0,true,false,true,-1,[0,1.16,0]];
     private _step = [_air,_frame,_cfg] call amm_fnc_step;
     [_step select 2,"slideJump"] call hemtt_fnc_assertEq;
-    [abs (((_step select 1) select 1) - 7.9 * 1.15) < 0.001] call hemtt_fnc_assert;
+    [abs (((_step select 1) select 1) - 7.9 * 1.2) < 0.001] call hemtt_fnc_assert;
     _frame set [9,[0,0,0]];
     private _correction = [_air,_frame,_cfg] call amm_fnc_step;
     [_correction select 1,[]] call hemtt_fnc_assertEq;
@@ -132,10 +135,115 @@
     private _run = [[],_frame,_cfg] call amm_fnc_step;
     [_run select 1,[]] call hemtt_fnc_assertEq;
     private _released = [["slide",0.9],_frame,_cfg] call amm_fnc_step;
-    [_released select 2,"stop"] call hemtt_fnc_assertEq;
+    [_released select 2,"release"] call hemtt_fnc_assertEq;
     _frame set [5,true];
+    _frame set [0,1.55];
     private _expired = [["slide",0],_frame,_cfg] call amm_fnc_step;
-    [_expired select 2,"stop"] call hemtt_fnc_assertEq;
+    [_expired select 2,"timeout"] call hemtt_fnc_assertEq;
     private _again = [_expired select 0,_frame,_cfg] call amm_fnc_step;
-    [(_again select 0) select 0,"ground"] call hemtt_fnc_assertEq;
+    [(_again select 0) select 0,"coast"] call hemtt_fnc_assertEq;
+}] call hemtt_fnc_test;
+
+["M2 braking turning and friction 30 60 120", {
+    private _cfg = call amm_fnc_options;
+    {
+        private _dt = 1 / _x;
+        private _v = [0,12,-2];
+        private _flight = [0,12,-2];
+        private _turn = [0,12,0];
+        private _ground = [0,12,0];
+        for "_i" from 1 to _x do {
+            _v = [_v,_dt,0.15,4] call amm_fnc_damp;
+            _turn = [_turn,1,_dt,65,0,-1] call amm_fnc_steer;
+            _flight = [_flight,_dt,0.5,0] call amm_fnc_damp;
+            _ground = [_ground,_dt,2,0] call amm_fnc_damp;
+        };
+        [abs ((_v select 1) - (12 * exp (-0.15) - 4 * (1 - exp (-0.15)) / 0.15)) < 0.01,str _v] call hemtt_fnc_assert;
+        [abs ((_turn select 0) - 12 * sin 65) < 0.01] call hemtt_fnc_assert;
+        [abs ((_flight select 1) - 12 * exp (-0.5)) < 0.01] call hemtt_fnc_assert;
+        [abs ((_ground select 1) - 12 * exp (-2)) < 0.01] call hemtt_fnc_assert;
+        [_v select 2,-2] call hemtt_fnc_assertEq;
+        diag_log format ["[AMM] RATE fps=%1 brake=%2 air=%3 ground=%4 turn=%5",_x,_v,_flight,_ground,_turn];
+    } forEach [30,60,120];
+    [[[0,1,-3],0.1,0,14] call amm_fnc_damp,[0,0,-3]] call hemtt_fnc_assertEq;
+    private _air = ["flight",0,-1,true,-1,-1,false,[0,8,-1]];
+    private _frame = [0.4,0.1,false,[0,8,-2],0,false,false,false,-1,[],1];
+    private _step = [_air,_frame,_cfg] call amm_fnc_step;
+    [abs (((_step select 1) select 1) - 6.6) < 0.01,str _step] call hemtt_fnc_assert;
+    _frame set [10,0];
+    [([_air,_frame,_cfg] call amm_fnc_step) select 1,[]] call hemtt_fnc_assertEq;
+}] call hemtt_fnc_test;
+
+["M3 landing continuity and wall signal", {
+    private _cfg = call amm_fnc_options;
+    private _air = ["flight",0,-1,true,-1,-1,false,[0,16,-4],[0,0,0.142]];
+    private _frame = [0.88,0.02,false,[0,16,-4],0,false,false,true,-1,[0,0.32,0.062],0,0.062,[0,0,1],false];
+    private _landing = [_air,_frame,_cfg] call amm_fnc_step;
+    [_landing select 2,"approach"] call hemtt_fnc_assertEq;
+    [_landing select 1,[0,8.5,-4]] call hemtt_fnc_assertEq;
+    private _touch = [0.9,0.02,true,[0,8.48,-1],0,false,false,true,-1,[0,0.49,0],0,0,[0,0,1],false];
+    private _jump = [_landing select 0,_touch,_cfg] call amm_fnc_step;
+    [_jump select 2,"hop"] call hemtt_fnc_assertEq;
+    [abs (((_jump select 1) select 1) - 16.96) < 0.001] call hemtt_fnc_assert;
+    _touch set [13,true];
+    private _stop = [_landing select 0,_touch,_cfg] call amm_fnc_step;
+    [_stop select 1,[]] call hemtt_fnc_assertEq;
+    [_stop select 2,"impact"] call hemtt_fnc_assertEq;
+    _touch set [13,false];
+    _touch set [3,[0,2,0]];
+    [([_landing select 0,_touch,_cfg] call amm_fnc_step) select 2,"impact"] call hemtt_fnc_assertEq;
+    _frame set [12,[0,-0.6,0.8]];
+    [([_air,_frame,_cfg] call amm_fnc_step) select 1,[]] call hemtt_fnc_assertEq;
+    _frame set [12,[0,0,1]];
+    _air set [9,[]];
+    _air set [10,2];
+    [([_air,_frame,_cfg] call amm_fnc_step) select 1,[]] call hemtt_fnc_assertEq;
+}] call hemtt_fnc_test;
+
+["M3 slide threshold steering limit and collision", {
+    private _cfg = call amm_fnc_options;
+    _cfg set [10,3.1];
+    private _f = [0,0.01,true,[0,2,0],0,true,true,false,-1];
+    private _entry = [[],_f,_cfg] call amm_fnc_step;
+    [_entry select 1,[]] call hemtt_fnc_assertEq;
+    _f set [3,[0,3,0]];
+    _f set [6,false];
+    private _slide = [_entry select 0,_f,_cfg] call amm_fnc_step;
+    [_slide select 2,"slide"] call hemtt_fnc_assertEq;
+    [abs (((_slide select 1) select 1) - 3.1) < 0.001] call hemtt_fnc_assert;
+    _f set [4,1];
+    private _turn = [_slide select 0,_f,_cfg] call amm_fnc_step;
+    [((_turn select 1) select 0) > 0] call hemtt_fnc_assert;
+    _f set [3,[0,0,0]];
+    private _hit = [_turn select 0,_f,_cfg] call amm_fnc_step;
+    [_hit select 2,"impact"] call hemtt_fnc_assertEq;
+    [_hit select 1,[]] call hemtt_fnc_assertEq;
+}] call hemtt_fnc_test;
+
+["M2 approach and rebound at 30 60 120", {
+    private _cfg = call amm_fnc_options;
+    {
+        private _dt = 1 / _x;
+        private _v = [0,15,-4];
+        private _pos = [0,0,0.42];
+        private _state = ["flight",0,-1,true,-1,-1,false,_v,_pos];
+        private _now = 0.8;
+        private _count = 0;
+        private _jump = [];
+        for "_i" from 1 to 20 do {
+            _now = _now + _dt;
+            _pos = _pos vectorAdd (_v vectorMultiply _dt);
+            private _ground = (_pos select 2) <= 0;
+            if (_ground) then { _pos set [2,0] };
+            private _frame = [_now,_dt,_ground,_v,0,false,false,true,-1,_pos,0,_pos select 2,[0,0,1],false];
+            private _result = [_state,_frame,_cfg] call amm_fnc_step;
+            _state = _result select 0;
+            if ((_result select 1) isNotEqualTo []) then { _v = _result select 1 };
+            if (_result select 2 == "approach") then { _count = _count + 1 };
+            if (_ground) exitWith { _jump = _result };
+        };
+        [_count,1] call hemtt_fnc_assertEq;
+        [_jump select 2,"hop"] call hemtt_fnc_assertEq;
+        [abs (((_jump select 1) select 1) - 15.9) < 0.001,str _jump] call hemtt_fnc_assert;
+    } forEach [30,60,120];
 }] call hemtt_fnc_test;
