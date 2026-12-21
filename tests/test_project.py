@@ -1,9 +1,12 @@
 """Статические инварианты исходников, упаковки и протокола наблюдателя."""
 from pathlib import Path
 import re
+from hashlib import sha256
+import struct
+import tempfile
 import unittest
 
-from tools.build import ADDON, ROOT, VERSION
+from tools.build import ADDON, ROOT, VERSION, stage
 from tools.observer import compare
 
 FUNCTIONS = ADDON / "functions"
@@ -23,17 +26,23 @@ class Project(unittest.TestCase):
         for dep in ("cba_xeh", "cba_common", "cba_settings", "cba_keybinding"):
             self.assertIn(f'"{dep}"', CONFIG)
         for name in re.findall(r"\bamm_fnc_(\w+)", CONFIG + "\n".join(SQF.values())):
-            self.assertIn(name, SQF)
+            if name != "slidePose":
+                self.assertIn(name, SQF)
+        self.assertIn('getVariable ["amm_fnc_slidePose",{false}]', SQF["pose"])
 
     def test_client_only(self):
         forbidden = re.compile(
             r"\b(?:remoteExec\w*|publicVariable\w*|setPos\w*|allowDamage|disableCollisionWith|"
             r"enableSimulation\w*|playMove\w*|switchMove|createUnit|selectPlayer|callExtension|"
             r"CBA_fnc_(?:global|remote|server|target|owner)\w+)\b", re.I)
-        for file in ADDON.rglob("*"):
+        for file in ADDON.parent.rglob("*"):
             if "tests" in file.parts or file.suffix not in (".cpp", ".hpp", ".sqf", ".inc"):
                 continue
             source = file.read_text(encoding="utf-8")
+            if file == ROOT / "addons/animations/functions/fn_slidePose.sqf":
+                self.assertIn("call amm_fnc_blocked", source)
+                self.assertEqual(source.count("switchMove"), 1)
+                source = source.replace("_unit switchMove [_move,0,[0.8,1] select _enter,false];", "")
             self.assertNotRegex(source, forbidden, str(file))
             for assignment in re.findall(r"\bsetVariable\s*\[([^\]]+)\]", source, re.I):
                 self.assertEqual(assignment.count(","), 1, str(file))
@@ -52,7 +61,7 @@ class Project(unittest.TestCase):
         self.assertIn("diag_frameNo", SQF["apply"])
         for state in ("amm_press", "amm_jumpHeld", "amm_slideHeld", "amm_state", "amm_trace", "amm_unit"):
             self.assertIn(state, SQF["reset"])
-        for name in ("step", "steer", "impulse", "damp", "impact", "landing"):
+        for name in ("step", "steer", "impulse", "damp", "impact", "landing", "slope", "slide"):
             self.assertNotRegex(SQF[name], r"\b(?:player|velocity|time|missionNamespace|setVelocity|diag_tickTime|inputAction)\b")
 
     def test_damage_observers(self):
@@ -71,7 +80,7 @@ class Project(unittest.TestCase):
     def test_settings_and_version(self):
         settings = re.findall(r'\["(amm_\w+)","(?:CHECKBOX|LIST|SLIDER)","([^"]*)","([^"]*)",', SQF["preInit"])
         self.assertEqual(len(settings), len(re.findall(r'"(?:CHECKBOX|LIST|SLIDER)"', SQF["preInit"])))
-        self.assertGreaterEqual(len(settings), 25)
+        self.assertGreaterEqual(len(settings), 53)
         self.assertEqual(len(set(k for k, _, _ in settings)), len(settings))
         for key, label, hint in settings:
             self.assertRegex(label, "[А-Яа-я]", key)
@@ -80,8 +89,40 @@ class Project(unittest.TestCase):
         self.assertEqual(".".join(re.findall(r"^(?:major|minor|patch) = (\d+)", config, re.M)), VERSION)
         self.assertIn('inputAction "MoveBack"', SQF["sample"])
 
+    def test_components(self):
+        self.assertNotIn('"amm_animations"', CONFIG)
+        self.assertNotIn('"amm_audio"', CONFIG)
+        self.assertIn('"AMM — Advanced Sliding"', SQF["preInit"])
+        self.assertIn('"AMM — Audio"', SQF["preInit"])
+        for key in ("amm_sound", "amm_broadcast", "amm_vanilla"):
+            self.assertRegex(SQF["preInit"], rf'\["{key}","CHECKBOX",.*?,false\]')
+        self.assertIn("amm_soundOthers && amm_broadcast", SQF["sound"])
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            manifest = stage(folder)
+            self.assertEqual(manifest, dict(main=set(SQF), animations={"slidePose"}, audio=set()))
+            for name in manifest:
+                self.assertEqual((folder / "addons" / name / "$PBOPREFIX$").read_text().strip(),
+                                 rf"x\amm\addons\{name}")
+            for file in folder.rglob("*"):
+                self.assertNotIn("tests", file.parts)
+                self.assertNotIn(file.suffix, (".log", ".rpt", ".pbo", ".bisign", ".biprivatekey"))
+
+    def test_horn_resource(self):
+        data = (ROOT / "addons/audio/sounds/bhop_horn.ogg").read_bytes()
+        self.assertEqual(sha256(data).hexdigest(), "7c357fc551ee1f68fb27c458bdcb1f57e098dc7e5e0398e2942d36e088d56b25")
+        self.assertTrue(data.startswith(b"OggS"))
+        start = data.index(b"\x01vorbis")
+        self.assertEqual(struct.unpack_from("<IBI", data, start + 7), (0, 1, 44100))
+        last = data.rindex(b"OggS")
+        self.assertTrue(data[last + 5] & 4)
+        self.assertEqual(struct.unpack_from("<Q", data, last + 6)[0], 25088)
+        audio = (ROOT / "addons/audio/config.cpp").read_text(encoding="utf-8")
+        self.assertIn(r"x\amm\addons\audio\sounds\bhop_horn.ogg", audio)
+        self.assertIn('configFile >> "CfgSounds" >> "amm_bhopHorn" >> "sound"', SQF["sound"])
+
     def test_no_game_assets_or_keys(self):
-        for path in ADDON.rglob("*"):
+        for path in ADDON.parent.rglob("*"):
             self.assertNotIn(path.suffix.lower(), (".pbo", ".dll", ".biprivatekey", ".bisign", ".rpt"))
         self.assertIn(".hemttprivatekey", (ROOT / ".gitignore").read_text())
 

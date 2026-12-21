@@ -189,7 +189,7 @@
     [_unit,true] call amm_fnc_pose;
     [!isNull amm_poseOwner, "unarmed slide"] call hemtt_fnc_assert;
     sleep 0.8;
-    [stance _unit,"CROUCH"] call hemtt_fnc_assertEq;
+    [toLowerANSI animationState _unit find "amovpsit" == 0, animationState _unit] call hemtt_fnc_assert;
     [_unit,false] call amm_fnc_pose;
     sleep 0.7;
     private _rifle = "arifle_MX_F";
@@ -200,8 +200,8 @@
     [_unit,true] call amm_fnc_pose;
     [!isNull amm_poseOwner, "rifle slide"] call hemtt_fnc_assert;
     sleep 0.8;
-    diag_log format ["[AMM] VR crouch stance=%1 rifle=%2", stance _unit, currentWeapon _unit];
-    [stance _unit,"CROUCH"] call hemtt_fnc_assertEq;
+    diag_log format ["[AMM] VR slide stance=%1 rifle=%2", stance _unit, currentWeapon _unit];
+    [toLowerANSI animationState _unit find "amovpsit" == 0, animationState _unit] call hemtt_fnc_assert;
     [currentWeapon _unit,_rifle] call hemtt_fnc_assertEq;
     [_unit,false] call amm_fnc_pose;
     sleep 1;

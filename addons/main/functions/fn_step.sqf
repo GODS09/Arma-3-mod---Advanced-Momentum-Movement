@@ -1,19 +1,24 @@
-// Чистая функция. Результат — новое состояние, запрос скорости или [], событие.
+// [состояние, запрос или [], событие, подтверждённый контакт, сигнал серии].
+// Для ранних отказов два последних флага отсутствуют, по умолчанию false.
 params ["_state","_frame","_options"];
 _frame params [
     "_now","_dt","_ground","_v","_axis","_slideHeld","_slideEdge","_jumpHeld","_press",
-    ["_pos",[]],["_back",0],["_height",0],["_normal",[0,0,1]],["_wall",false]
+    ["_pos",[]],["_back",0],["_height",0],["_normal",[0,0,1]],["_wall",false],
+    ["_factor",1],["_surface",""],["_cancel",false]
 ];
 _options params [
     "_minimum","_duration","_drag","_up","_boost","_hop","_window","_buffer",
-    "_turn","_accel","_limit","_auto","_probe","_startBonus","_slideTurn","_groundDrag","_airDrag","_braking"
+    "_turn","_accel","_limit","_auto","_probe","_startBonus","_slideTurn","_groundDrag","_airDrag","_braking",
+    "_enabled","_downhill","_gravityScale","_minAngle","_startSlope","_autoSlide","_slideBuffer",
+    "_resistance","_maxAngle","_stopSpeed"
 ];
 if (_dt < 0 || (_dt > 0.2)) exitWith {[[], [], "gap"]};
 if (_dt == 0) exitWith {[_state, [], ""]};
 _state params [
     ["_phase","ground"],["_since",_now],["_edgeAt",-1],["_owned",false],["_landAt",-1],
     ["_queued",-1],["_waitSlide",false],["_previous",[]],["_previousPos",[]],
-    ["_carry",[]],["_launchZ",0],["_brakedAt",-1],["_expected",[]],["_armed",false]
+    ["_carry",[]],["_launchZ",0],["_brakedAt",-1],["_expected",[]],["_armed",false],
+    ["_slideAt",-1],["_chain",false]
 ];
 private _speed = _v distance2D [0,0];
 private _target = [];
@@ -21,7 +26,16 @@ private _event = "";
 private _landed = false;
 private _resume = [];
 private _brake = _back * _braking;
-_armed = _slideHeld && {_slideEdge || _armed};
+private _canSlide = _enabled && !_probe && !_cancel;
+private _airborne = _phase in ["flight","launch","landing"];
+if (!_canSlide) then { _slideAt = -1; _slideHeld = false };
+if (_slideEdge && _airborne && _canSlide) then { _slideAt = _now };
+_armed = _slideHeld && !_airborne && {_slideEdge || _armed};
+private _slope = [_normal,_downhill,_gravityScale,_maxAngle] call amm_fnc_slope;
+_slope params ["_angle","_azimuth","_gravity","_safe"];
+private _steep = _downhill && _safe && (_gravityScale > 0) && (_angle + 0.001 >= _minAngle);
+private _sustain = _steep && (_brake <= 0);
+private _horn = false;
 if (_expected isEqualTo []) then { _expected = _previous };
 private _active = _phase in ["slide","coast","landing"] || {_phase == "flight" && _owned};
 if (_active && {[_phase,_expected,_v,_previousPos,_pos,_dt,_wall] call amm_fnc_impact}) exitWith {
@@ -49,6 +63,15 @@ if (_phase == "launch") then {
 if (_phase == "locked" && !_jumpHeld && _ground) then {
     _phase = "ground";
     _edgeAt = -1;
+};
+// На наклонной геометрии isTouchingGround может пропасть.
+// Допускаем только непрерывное движение вдоль измеренной опоры.
+// Такой контакт не создаёт события посадки и не пополняет импульс.
+if (_phase == "slide" && !_ground && _safe && (_height < 0.012) && (count _frame > 12)
+    && (_angle > 0.1) && {abs (_v vectorDotProduct _normal) < 0.35}
+    && {_previousPos isNotEqualTo []} && {_pos isNotEqualTo []}
+    && {abs ((_pos vectorDiff _previousPos) vectorDotProduct _normal) < 0.012}) then {
+    _ground = true;
 };
 if (_phase in ["ground","slide","coast"] && {!_ground}) then {
     _phase = "flight";
@@ -120,7 +143,7 @@ if (_phase in ["flight","landing"]) then {
 if (_press >= 0 && (_phase != "locked") && (_event != "failed")) then {
     _queued = _press;
     // На разбеге даём второму нажатию шанс превратить прыжок в комбинацию.
-    _waitSlide = !_probe && (_phase == "ground") && !_landed && !_slideHeld
+    _waitSlide = _canSlide && (_phase == "ground") && !_landed && !_slideHeld
         && (_speed >= _minimum) && {_landAt < 0 || {_now - _landAt > _window}};
 };
 private _cutoff = [_now, _edgeAt] select (_edgeAt >= 0 && _ground);
@@ -128,25 +151,31 @@ if (_landed) then { _cutoff = _landAt };
 if (!_waitSlide && (_queued >= 0) && {_cutoff - _queued > _buffer} && (_press < 0)) then { _queued = -1 };
 
 if (_ground && {_phase in ["ground","slide","coast"]}) then {
+    private _buffered = _landed && (_slideBuffer > 0) && (_slideAt >= 0) && {_now - _slideAt <= _slideBuffer};
+    if (_landed) then { _slideAt = -1 };
+    private _want = (_slideHeld && {_armed || {_landed && _autoSlide}}) || _buffered;
     private _base = _v;
     private _entered = false;
     if (_phase == "slide") then {
-        if (!_slideHeld || {_now - _since >= _duration} || (_speed < 0.8) || _probe) then {
-            _event = ["release","timeout"] select _slideHeld;
-            if (_speed < 0.8) then { _event = "slow" };
+        if (_carry isEqualTo []) then { _carry = _v };
+        private _timeout = (_duration > 0) && {_now - _since >= _duration};
+        private _slow = (vectorMagnitude _carry < _stopSpeed) && !_sustain;
+        if (!_slideHeld || _timeout || _slow || !_safe || !_canSlide) then {
+            _event = "release";
+            if (_timeout) then { _event = "timeout" };
+            if (_slow) then { _event = "slow" };
+            if (!_safe) then { _event = "slopeLimit" };
             _phase = "ground";
             _carry = [];
+            _want = false;
         } else {
-            if (_carry isEqualTo []) then { _carry = _v };
-            _base = [_carry,_dt,_drag,_brake] call amm_fnc_damp;
-            _base = [_base,_axis,_dt,_slideTurn,0,_limit] call amm_fnc_steer;
-            _base set [2,_v select 2];
+            _base = [_carry,_normal,_gravity,_dt,_axis,_brake,_drag * _factor,_resistance,_slideTurn,_limit] call amm_fnc_slide;
             _carry = _base;
             _target = _base;
         };
     };
-    if (!_probe && {_phase in ["ground","coast"]} && (_slideHeld) && {_armed || _landed}
-        && (_speed >= _minimum) && {!_wall} && (_brake == 0)) then {
+    if (_canSlide && _want && _safe && !_wall && (_brake == 0)
+        && {_phase in ["ground","coast"]} && {_speed >= _minimum || {_steep && _startSlope}}) then {
         _phase = "slide";
         _since = _now;
         _event = "slide";
@@ -155,7 +184,12 @@ if (_ground && {_phase in ["ground","slide","coast"]}) then {
     };
     private _ready = _queued >= 0 && {!_waitSlide || (_phase == "slide") || {_now - _queued >= _buffer}};
     private _repeat = !_probe && _landed && _auto && _jumpHeld;
+    // Только переход из подтверждённого полёта AMM. Включает последнюю посадку серии.
+    private _rebound = _landed && _owned && !_probe && {_repeat || _ready};
+    _horn = _landed && _owned && !_probe && {_chain || _rebound};
+    if (_landed) then { _chain = false };
     if (_ready || _repeat) then {
+        _chain = _rebound || {_event != "slide" && _owned && (_landAt >= 0) && {_now - _landAt <= _window}};
         private _bonus = 0;
         _event = "jump";
         if (_probe) then {
@@ -186,7 +220,28 @@ if (_ground && {_phase in ["ground","slide","coast"]}) then {
         _brakedAt = -1;
     } else {
         if (_entered) then {
-            _carry = [_v,_v select 2,_startBonus,_limit] call amm_fnc_impulse;
+            // Убираем остаточную вертикальную скорость от касания. При старте с места
+            // первый шаг полностью задаёт гравитация. При немедленном прыжке он пропускается.
+            private _entry = [_v,_resume] select (_resume isNotEqualTo []);
+            private _tangent = [_entry select 0,_entry select 1,0];
+            _tangent set [2,-(_tangent vectorDotProduct _normal) / (_normal select 2)];
+            // Переносим измеренную скорость в плоскость, не создавая энергию
+            // из компоненты падения или при входе с плоской земли на крутой уклон.
+            private _s = vectorMagnitude _tangent;
+            private _available = [vectorMagnitude _entry,_entry distance2D [0,0]] select _landed;
+            if (_s > _available && (_s > 0.001)) then {
+                _tangent = _tangent vectorMultiply (_available / _s);
+                _s = _available;
+            };
+            if (_s > 0.001 && (_speed >= _minimum)) then {
+                private _max = _s * (1 + _startBonus);
+                if (_limit >= 0) then { _max = _max min (_limit max _s) };
+                _tangent = _tangent vectorMultiply (_max / _s);
+            };
+            _carry = _tangent;
+            if (_speed < _minimum) then {
+                _carry = [_carry,_normal,_gravity,_dt,0,0,_drag * _factor,_resistance,0,_limit] call amm_fnc_slide;
+            };
             _target = _carry;
         };
         if (!_probe && (_phase == "ground") && (_speed >= 1) && {!_wall}
@@ -204,4 +259,4 @@ if (_ground && {_phase in ["ground","slide","coast"]}) then {
         };
     };
 };
-[[_phase,_since,_edgeAt,_owned,_landAt,_queued,_waitSlide,_v,_pos,_carry,_launchZ,_brakedAt,_target,_armed],_target,_event]
+[[_phase,_since,_edgeAt,_owned,_landAt,_queued,_waitSlide,_v,_pos,_carry,_launchZ,_brakedAt,_target,_armed,_slideAt,_chain],_target,_event,_landed,_horn]

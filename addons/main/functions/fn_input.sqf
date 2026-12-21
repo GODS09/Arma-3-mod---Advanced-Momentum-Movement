@@ -4,7 +4,7 @@ if (missionNamespace getVariable ["amm_debug",false]) then {
     diag_log format ["[AMM] input t=%1 key=%2 down=%3 ui=%4 reason=%5 heldBefore=%6 edgeBefore=%7",time,_key,_down,call amm_fnc_uiBlocked,amm_reason,amm_slideHeld,amm_slideEdge];
 };
 if (!_down) exitWith {
-    if (_key == "slide") then { amm_slideHeld = false; amm_slideEdge = false };
+    if (_key == "slide") then { amm_slideDown = false; if (!amm_slideToggle) then { amm_slideHeld = false } };
     if (_key == "jump") then { amm_jumpHeld = false };
     false
 };
@@ -16,11 +16,14 @@ if (_key == "toggle") exitWith {
 };
 if (amm_paused || {([player] call amm_fnc_blocked) != ""} || {player isNotEqualTo amm_unit}) exitWith {false};
 if (_key == "slide") exitWith {
-    if (!amm_slideHeld && {!amm_probe}) then {
-        amm_slideHeld = true;
-        amm_slideEdge = true;
+    if (!amm_sliding || amm_probe) exitWith {false};
+    if (!amm_slideDown) then {
+        amm_slideDown = true;
+        amm_slideHeld = !amm_slideToggle || !amm_slideHeld;
+        amm_slideEdge = amm_slideHeld;
+        amm_cancelSlide = !amm_slideHeld;
     };
-    amm_slideHeld
+    true
 };
 if (!amm_jumpHeld) then {
     amm_jumpHeld = true;

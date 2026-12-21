@@ -14,8 +14,9 @@ import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
 ADDON = ROOT / "addons/main"
-VERSION = "0.1.1"
-PBO = "amm_main.pbo"
+VERSION = "0.2.0"
+ADDONS = ("main", "animations", "audio")
+HORN = Path("sounds/bhop_horn.ogg")
 
 
 def run(cwd, *args, capture=False):
@@ -40,38 +41,53 @@ def find_hemtt():
 def stage(work):
     # Только перечисленные входы. Тесты, логи, ключи и файлы других модов не копируются.
     sources = [ROOT / ".hemtt/project.toml", ROOT / "mod.cpp", ROOT / "amm_ca.paa", ROOT / ".gitignore",
-               ADDON / "config.cpp", ADDON / "$PBOPREFIX$", ADDON / "addon.toml"]
-    functions = sorted((ADDON / "functions").glob("fn_*.sqf"))
-    for source in sources + functions:
+               ADDON / "addon.toml", ROOT / "addons/audio" / HORN]
+    manifest = {}
+    for name in ADDONS:
+        folder = ROOT / "addons" / name
+        sources.extend([folder / "config.cpp", folder / "$PBOPREFIX$"])
+        functions = sorted((folder / "functions").glob("fn_*.sqf"))
+        sources.extend(functions)
+        manifest[name] = {path.stem[3:] for path in functions}
+    for source in sources:
         target = work / source.relative_to(ROOT)
         target.parent.mkdir(exist_ok=True, parents=True)
         shutil.copyfile(source, target)
-    return {path.stem[3:] for path in functions}
+    return manifest
 
 
-def verify_pbo(hemtt, work, pbo, functions):
+def verify_pbo(hemtt, work, pbo, addon, functions):
     report = run(work, hemtt, "utils", "pbo", "inspect", pbo, "--format", "json", "--no-color", capture=True)
     digests = re.findall(r"(?:Stored|Actual):\s+([0-9a-f]{40})", report)
     if len(digests) != 2 or digests[0] != digests[1]:
         raise ValueError("Контрольная сумма PBO не совпадает")
-    if r"prefix: x\amm\addons\main" not in report or f"version: {VERSION}" not in report:
+    if rf"prefix: x\amm\addons\{addon}" not in report or f"version: {VERSION}" not in report:
         raise ValueError("Неверный префикс или версия")
     entries = json.loads(next((s for s in report.splitlines() if s.startswith("[{")), "[]"))
     expected = {"config.bin"} | {f"functions\\fn_{name}.{ext}" for name in functions for ext in ("sqf", "sqfc")}
+    if addon == "audio":
+        entry = HORN.as_posix().replace("/", "\\")
+        expected.add(entry)
+        run(work, hemtt, "utils", "pbo", "extract", pbo, entry, HORN.name)
+        if (work / HORN.name).read_bytes() != (ROOT / "addons/audio" / HORN).read_bytes():
+            raise ValueError("Вложенный OGG отличается от исходного файла")
     actual = {item["filename"] for item in entries}
     if actual != expected or len(entries) != len(expected) or not all(x["size"] > 0 for x in entries):
         raise ValueError(f"Ошибка состава PBO. Различия {sorted(actual ^ expected)}")
-    run(work, hemtt, "utils", "pbo", "extract", pbo, "config.bin", "config.bin")
-    run(work, hemtt, "utils", "config", "derapify", "config.bin", "verified.cpp")
-    config = (work / "verified.cpp").read_text(encoding="utf-8")
+    run(work, hemtt, "utils", "pbo", "extract", pbo, "config.bin", f"{addon}.bin")
+    run(work, hemtt, "utils", "config", "derapify", f"{addon}.bin", f"{addon}.cpp")
+    config = (work / f"{addon}.cpp").read_text(encoding="utf-8")
+    if f"class amm_{addon}" not in config or (addon == "audio" and "class amm_bhopHorn" not in config):
+        raise ValueError(f"Нет регистрации AMM {addon} в config.bin")
     for name in functions:
         if not re.search(r"\bclass\s+" + re.escape(name) + r"\s*\{", config):
             raise ValueError(f"В config.bin нет функции {name}")
     print(f"Состав и контрольная сумма PBO проверены. Функций AMM — {len(functions)}.")
 
 
-def archive(pbo):
-    members = {f"@AMM/addons/{PBO}": pbo.read_bytes(), "@AMM/mod.cpp": (ROOT / "mod.cpp").read_bytes()}
+def archive(pbos):
+    members = {f"@AMM/addons/{pbo.name}": pbo.read_bytes() for pbo in pbos}
+    members["@AMM/mod.cpp"] = (ROOT / "mod.cpp").read_bytes()
     members["@AMM/amm_ca.paa"] = (ROOT / "amm_ca.paa").read_bytes()
     buffer = io.BytesIO()
     with zipfile.ZipFile(buffer, "w") as out:
@@ -85,11 +101,11 @@ def archive(pbo):
     return buffer.getvalue()
 
 
-def publish_local(data, install=None):
+def publish_local(data, install=None, variant='Full'):
     digest = sha256(data).hexdigest()
     dest = ROOT / "dist"
     dest.mkdir(exist_ok=True)
-    path = dest / f"AMM-{VERSION}-{digest[:12]}.zip"
+    path = dest / f"AMM-{VERSION}-{variant}-{digest[:12]}.zip"
     if path.exists():
         if path.read_bytes() != data:
             raise ValueError(f"Существующий файл отличается, сохранён без изменений {path}")
@@ -141,11 +157,14 @@ def main():
         functions = stage(work)
         args = [] if opts.binarize else ["--no-bin"]
         run(work, hemtt, "build", "--no-color", *args)
-        pbo = work / ".hemttout/build/addons" / PBO
-        if list(pbo.parent.glob("*.pbo")) != [pbo]:
-            raise ValueError("Ожидается ровно один amm_main.pbo")
-        verify_pbo(hemtt, work, pbo, functions)
-        publish_local(archive(pbo), opts.install)
+        folder = work / ".hemttout/build/addons"
+        pbos = {name: folder / f"amm_{name}.pbo" for name in ADDONS}
+        if set(folder.glob("*.pbo")) != set(pbos.values()):
+            raise ValueError("Неверный набор PBO")
+        for name, pbo in pbos.items():
+            verify_pbo(hemtt, work, pbo, name, functions[name])
+        publish_local(archive([pbos["main"]]), variant="Core")
+        publish_local(archive(pbos.values()), opts.install)
 
 
 if __name__ == "__main__":

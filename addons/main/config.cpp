@@ -28,6 +28,11 @@ class CfgFunctions {
             class contactLog {};
             class options {};
             class step {};
+            class slope {};
+            class slide {};
+            class sound {};
+            class motion {};
+            class terrain {};
             class steer {};
             class impulse {};
             class blocked {};
@@ -78,9 +83,9 @@ class RscTitles {
             class details: value {
                 idc = 7102;
                 style = 528;
-                sizeEx = "0.022 * safeZoneH";
+                sizeEx = "0.020 * safeZoneH";
                 x = "safeZoneX + safeZoneW * 0.68";
-                y = "safeZoneY + safeZoneH * 0.26";
+                y = "safeZoneY + safeZoneH * 0.18";
                 w = "safeZoneW * 0.30";
                 h = "safeZoneH * 0.45";
                 lineSpacing = 1;

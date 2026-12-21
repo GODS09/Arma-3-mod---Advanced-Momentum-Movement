@@ -1,16 +1,11 @@
-// Одно штатное действие на переход. Не вмешиваемся, если игрок уже присел.
-params ["_unit", "_enter"];
+// Отсутствие дополнительного PBO не влияет на физику.
+params ["_unit","_enter"];
+private _pose = missionNamespace getVariable ["amm_fnc_slidePose",{false}];
 if (_enter) exitWith {
-    if (!amm_lowSlide || {!isNull amm_poseOwner} || {stance _unit != "STAND"}
-        || {([_unit] call amm_fnc_blocked) != ""} || {!isTouchingGround _unit}) exitWith {};
-    private _weapon = currentWeapon _unit;
-    if (_weapon != "" && {_weapon != primaryWeapon _unit || {!(_weapon isKindOf ["Rifle_Base_F", configFile >> "CfgWeapons"])}}) exitWith {};
-    amm_poseOwner = _unit;
-    _unit playActionNow "PlayerCrouch";
+    if (amm_lowSlide && {isNull amm_poseOwner} && {[_unit,true] call _pose}) then {
+        amm_poseOwner = _unit;
+    };
 };
 private _owner = amm_poseOwner;
 amm_poseOwner = objNull;
-if (isNull _owner || {([_owner] call amm_fnc_blocked) != ""}) exitWith {};
-if (stance _owner in ["CROUCH","STAND"]) then {
-    _owner playActionNow "PlayerStand";
-};
+if (!isNull _owner) then { [_owner,false] call _pose };

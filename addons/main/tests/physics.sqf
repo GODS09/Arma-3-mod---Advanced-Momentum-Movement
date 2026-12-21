@@ -3,7 +3,7 @@
     [hasInterface && {isServer} && {!isDedicated}, "SP host"] call hemtt_fnc_assert;
     [!isNil "amm_handler" && {!isNil "amm_registered"}, "CBA startup"] call hemtt_fnc_assert;
     private _cfg = call amm_fnc_options;
-    private _defaults = [10/3.6,1.5,0.15,4.5,0.2,0.06,0.16,0.12,85,1.2,150/3.6];
+    private _defaults = [10/3.6,0,0.15,4.5,0.2,0.06,0.16,0.12,85,1.2,150/3.6];
     {
         [abs ((_cfg select _forEachIndex) - _x) < 0.001, str _cfg] call hemtt_fnc_assert;
     } forEach _defaults;
@@ -25,6 +25,7 @@
 
 ["M1 M2 friction jump and air across frame rates", {
     private _options = call amm_fnc_options;
+    _options set [25,0];
     {
         private _dt = 1 / _x;
         private _v = [0,10,-1];
@@ -38,7 +39,7 @@
             _v = _step select 1;
         };
         [abs ((_v select 1) - 10.205) < 0.01, str _v] call hemtt_fnc_assert;
-        [_v select 2, -1] call hemtt_fnc_assertEq;
+        [_v select 2, 0] call hemtt_fnc_assertEq;
         private _jump = [_v, 4.5, 0.20] call amm_fnc_impulse;
         [abs ((_jump select 1) - 12.246) < 0.01, str _jump] call hemtt_fnc_assert;
         _v = [0,10,2];
@@ -138,6 +139,7 @@
     [_released select 2,"release"] call hemtt_fnc_assertEq;
     _frame set [5,true];
     _frame set [0,1.55];
+    _cfg set [1,1.5];
     private _expired = [["slide",0],_frame,_cfg] call amm_fnc_step;
     [_expired select 2,"timeout"] call hemtt_fnc_assertEq;
     private _again = [_expired select 0,_frame,_cfg] call amm_fnc_step;

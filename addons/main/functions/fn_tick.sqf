@@ -30,17 +30,31 @@ private _watch = amm_debug || amm_extended;
 [[objNull,_unit] select _watch] call amm_fnc_damageHooks;
 private _before = amm_state param [0,"ground"];
 private _started = amm_state param [1,_now];
+if (!amm_sliding || (amm_toggleMode != amm_slideToggle)) then {
+    amm_toggleMode = amm_slideToggle;
+    amm_slideHeld = false;
+    amm_slideDown = false;
+    amm_slideEdge = false;
+    amm_cancelSlide = true;
+};
 private _frame = [_unit, _now, _dt] call amm_fnc_sample;
 private _v = _frame select 3;
 private _speed = _v distance2D [0,0];
 private _options = call amm_fnc_options;
-([amm_state, _frame, _options] call amm_fnc_step) params ["_state", "_target", "_event"];
+([amm_state, _frame, _options] call amm_fnc_step) params ["_state", "_target", "_event", ["_landed",false], ["_horn",false]];
 amm_state = _state;
+if (amm_slideToggle && {_event in ["timeout","slow","slopeLimit","impact","failed"]}) then {
+    amm_slideHeld = false;
+};
 if (_before == "slide") then { amm_slideElapsed = _now - _started };
 if (_event == "slide") then { amm_slideElapsed = 0 };
-if (_event == "slide") then { [_unit, true] call amm_fnc_pose };
-if (!isNull amm_poseOwner && {(_state select 0) != "slide" || {!amm_lowSlide}}) then {
-    [_unit, false] call amm_fnc_pose;
+[_unit,_before,_state select 0,_event,_landed,_now,_frame select 12] call amm_fnc_motion;
+if (_landed) then { amm_lastLanding = _now };
+if (_horn) then { [_unit,_now] call amm_fnc_sound };
+if (amm_debug || amm_extended) then {
+    amm_surfaceInfo = [_frame select 12,amm_downhill,amm_slopeGravity,amm_maxSlope] call amm_fnc_slope;
+    amm_effectiveDrag = amm_slideFriction * (_frame select 14);
+    amm_material = _frame select 15;
 };
 if (_target isNotEqualTo [] && {!([_unit, _target] call amm_fnc_apply)}) exitWith {
     ["write rejected"] call amm_fnc_reset;

@@ -1,9 +1,9 @@
-name = "Advanced Momentum Movement 0.1.1";
+name = "Advanced Momentum Movement 0.2.0";
 picture = "amm_ca.paa";
 logo = "amm_ca.paa";
 logoOver = "amm_ca.paa";
 logoSmall = "amm_ca.paa";
 overviewPicture = "amm_ca.paa";
 author = "GODS09";
-tooltip = "AMM 0.1.1";
-overview = "Экспериментальный клиентский мод передвижения. Требует CBA_A3. Используйте с разрешения сервера.";
+tooltip = "AMM 0.2.0";
+overview = "Advanced Sliding. Экспериментальный клиентский мод передвижения. Требует CBA_A3. Используйте с разрешения сервера.";
